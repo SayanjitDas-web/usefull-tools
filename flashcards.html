@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Flashcard Studio + AI</title>
+    <style>
+        :root {
+            --bg-color: #f4f6f8;
+            --sidebar-bg: #2c3e50;
+            --sidebar-text: #ecf0f1;
+            --accent: #e67e22; /* Orange for Flashcards */
+            --card-bg: #ffffff;
+            --text-color: #2c3e50;
+        }
+
+        body, html { margin: 0; padding: 0; height: 100%; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background-color: var(--bg-color); overflow: hidden; }
+
+        #app { display: flex; height: 100vh; }
+
+        /* Sidebar */
+        #sidebar { width: 250px; background-color: var(--sidebar-bg); color: var(--sidebar-text); display: flex; flex-direction: column; border-right: 1px solid #1a252f; }
+        .sidebar-header { padding: 15px; background-color: #1a252f; font-weight: bold; display: flex; justify-content: space-between; align-items: center; }
+        .sidebar-actions button { background: var(--accent); border: none; color: white; border-radius: 4px; cursor: pointer; width: 24px; height: 24px; }
+        #file-system { flex: 1; overflow-y: auto; padding: 10px; }
+        .folder-item, .deck-item { cursor: pointer; padding: 8px; border-radius: 4px; margin-bottom: 2px; display: flex; align-items: center; }
+        .folder-item:hover, .deck-item:hover { background-color: rgba(255,255,255,0.1); }
+        .deck-list { margin-left: 15px; border-left: 1px solid #555; padding-left: 5px; display: none; }
+        .folder-item.open + .deck-list { display: block; }
+        .deck-item.active { background-color: var(--accent); }
+
+        /* Main Area */
+        #main-area { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
+        
+        #toolbar {
+            height: 50px; background: white; border-bottom: 1px solid #ddd; display: flex; align-items: center; padding: 0 20px; gap: 10px;
+        }
+        .tool-btn { padding: 8px 16px; background: #ecf0f1; border: none; border-radius: 4px; cursor: pointer; font-weight: 500; color: #333; }
+        .tool-btn:hover { background: #dce4e6; }
+        .tool-btn.primary { background: var(--accent); color: white; }
+
+        /* Content Views */
+        #content-container { flex: 1; overflow-y: auto; padding: 40px; display: flex; flex-direction: column; align-items: center; }
+
+        /* EDIT VIEW (List of Cards) */
+        #edit-view { width: 100%; max-width: 800px; display: none; }
+        #edit-view.visible { display: block; }
+        
+        .card-row {
+            display: flex; gap: 10px; background: white; padding: 15px; border-radius: 8px; margin-bottom: 10px; box-shadow: 0 2px 5px rgba(0,0,0,0.05); align-items: flex-start;
+        }
+        .card-input { flex: 1; padding: 10px; border: 1px solid #ddd; border-radius: 4px; font-family: inherit; resize: vertical; min-height: 40px; }
+        .delete-btn { background: #ffebee; color: #c62828; border: 1px solid #ef9a9a; padding: 5px 10px; border-radius: 4px; cursor: pointer; height: fit-content; margin-top: 5px;}
+
+        /* STUDY VIEW (Flashcard) */
+        #study-view { width: 100%; height: 100%; display: none; flex-direction: column; align-items: center; justify-content: center; }
+        #study-view.visible { display: flex; }
+
+        .flashcard-container {
+            perspective: 1000px;
+            width: 600px; height: 350px; cursor: pointer;
+        }
+        
+        .flashcard {
+            width: 100%; height: 100%; position: relative;
+            transition: transform 0.6s; transform-style: preserve-3d;
+            border-radius: 15px; box-shadow: 0 10px 30px rgba(0,0,0,0.1);
+        }
+        
+        .flashcard.flipped { transform: rotateY(180deg); }
+
+        .card-face {
+            position: absolute; width: 100%; height: 100%;
+            backface-visibility: hidden; display: flex;
+            align-items: center; justify-content: center;
+            font-size: 24px; padding: 40px; box-sizing: border-box;
+            text-align: center; background: white; border-radius: 15px;
+            border: 1px solid #eee; color: var(--text-color);
+        }
+        
+        .card-face.back { transform: rotateY(180deg); background: #fff8e1; border-color: #ffe082; }
+
+        .controls { margin-top: 30px; display: flex; gap: 20px; align-items: center; }
+        .control-btn { background: white; border: 1px solid #ddd; width: 50px; height: 50px; border-radius: 50%; font-size: 20px; cursor: pointer; display: flex; align-items: center; justify-content: center; transition: all 0.2s; }
+        .control-btn:hover { background: var(--accent); color: white; border-color: var(--accent); }
+
+        /* Chat & Modal (Reused styles) */
+        .modal { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); display: none; justify-content: center; align-items: center; z-index: 100; }
+        .modal-content { background: white; padding: 20px; border-radius: 8px; width: 300px; }
+        .modal input { width: 100%; padding: 8px; margin: 10px 0; box-sizing: border-box; }
+        .modal-btns { display: flex; justify-content: flex-end; gap: 10px; }
+
+        #chat-toggle { position: fixed; bottom: 20px; right: 20px; width: 60px; height: 60px; background: linear-gradient(135deg, #e67e22 0%, #d35400 100%); border-radius: 50%; color: white; font-size: 30px; border: none; box-shadow: 0 4px 10px rgba(0,0,0,0.3); cursor: pointer; z-index: 99; transition: transform 0.2s; }
+        #chat-toggle:hover { transform: scale(1.1); }
+        #chat-panel { position: fixed; bottom: 90px; right: 20px; width: 350px; height: 500px; background: white; border-radius: 12px; box-shadow: 0 5px 20px rgba(0,0,0,0.2); display: none; flex-direction: column; z-index: 99; border: 1px solid #ddd; }
+        #chat-panel.visible { display: flex; }
+        .chat-header { background: linear-gradient(135deg, #e67e22 0%, #d35400 100%); color: white; padding: 15px; font-weight: bold; display: flex; justify-content: space-between; }
+        #chat-messages { flex: 1; overflow-y: auto; padding: 15px; background: #f9f9f9; display: flex; flex-direction: column; gap: 10px; }
+        .msg { padding: 10px 14px; border-radius: 12px; max-width: 85%; font-size: 14px; line-height: 1.4; }
+        .msg.user { align-self: flex-end; background: var(--accent); color: white; border-bottom-right-radius: 2px; }
+        .msg.ai { align-self: flex-start; background: #e5e7eb; color: #333; border-bottom-left-radius: 2px; }
+        .chat-input-area { padding: 10px; border-top: 1px solid #eee; display: flex; gap: 5px; }
+        .chat-input-area input { flex: 1; padding: 10px; border: 1px solid #ddd; border-radius: 20px; outline: none; }
+        .chat-input-area button { background: var(--accent); color: white; border: none; width: 40px; height: 40px; border-radius: 50%; cursor: pointer; }
+    </style>
+</head>
+<body>
+
+<div id="app">
+    <div id="sidebar">
+        <div class="sidebar-header">
+            <span>My Decks</span>
+            <div class="sidebar-actions"><button onclick="openModal('folder')">+</button></div>
+        </div>
+        <div id="file-system"></div>
+    </div>
+
+    <div id="main-area">
+        <div id="toolbar">
+            <button class="tool-btn" onclick="setView('edit')">📝 Edit Cards</button>
+            <button class="tool-btn primary" onclick="setView('study')">🎓 Study Mode</button>
+            <span style="flex:1"></span>
+            <span id="current-deck-label" style="color:#7f8c8d; font-size: 0.9em; font-weight:bold;">No Deck Selected</span>
+        </div>
+
+        <div id="content-container">
+            <div id="edit-view">
+                <div style="text-align:center; margin-bottom:20px;">
+                    <button class="tool-btn" onclick="addEmptyCard()" style="background:white; border:1px dashed #aaa; width:100%;">+ Add New Card</button>
+                </div>
+                <div id="cards-list"></div>
+            </div>
+
+            <div id="study-view">
+                <div class="flashcard-container" onclick="flipCard()">
+                    <div class="flashcard" id="active-card">
+                        <div class="card-face front">
+                            <div id="card-front-text">Select a deck to start</div>
+                        </div>
+                        <div class="card-face back">
+                            <div id="card-back-text">...</div>
+                        </div>
+                    </div>
+                </div>
+                <div class="controls">
+                    <button class="control-btn" onclick="prevCard()">←</button>
+                    <span id="study-progress" style="font-weight:bold; color:#7f8c8d;">0 / 0</span>
+                    <button class="control-btn" onclick="nextCard()">→</button>
+                </div>
+            </div>
+        </div>
+    </div>
+</div>
+
+<button id="chat-toggle" onclick="toggleChat()">🤖</button>
+<div id="chat-panel">
+    <div class="chat-header"><span>Gemini Flashcards</span><span onclick="clearApiKey()" style="cursor:pointer; font-size:12px; opacity:0.8;">Reset Key</span></div>
+    <div id="api-key-screen" style="display:none; padding:20px; text-align:center;">
+        <h4>Enter Google Gemini API Key</h4>
+        <input type="password" id="api-key-input" placeholder="Paste API Key here..." style="width:100%; padding:8px; margin-bottom:10px;">
+        <button class="tool-btn primary" style="width:100%" onclick="saveApiKey()">Save Key</button>
+        <a href="https://aistudio.google.com/app/apikey" target="_blank" style="font-size:11px; display:block; margin-top:10px;">Get API Key</a>
+    </div>
+    <div id="chat-messages"><div class="msg ai">Hi! Open a deck and ask me to generate cards (e.g., "Create 5 cards about Photosynthesis").</div></div>
+    <div class="chat-input-area"><input type="text" id="chat-input" placeholder="Ask AI..." onkeypress="handleChatEnter(event)"><button onclick="sendChatMessage()">➤</button></div>
+</div>
+
+<div id="modal-overlay" class="modal">
+    <div class="modal-content">
+        <h3 id="modal-title">Create New</h3>
+        <input type="text" id="modal-input" placeholder="Name...">
+        <div class="modal-btns"><button class="tool-btn" onclick="closeModal()">Cancel</button><button class="tool-btn primary" onclick="confirmModal()">Create</button></div>
+    </div>
+</div>
+
+<script>
+    // --- STATE ---
+    let store = JSON.parse(localStorage.getItem('flashcard_store')) || { folders: [] };
+    let currentFolderId = null;
+    let currentDeckId = null;
+    let currentCards = [];
+    let currentCardIndex = 0;
+    let geminiApiKey = localStorage.getItem('gemini_api_key');
+
+    // --- HELPERS ---
+    function saveStore() { localStorage.setItem('flashcard_store', JSON.stringify(store)); }
+    function generateId() { return Math.random().toString(36).substr(2, 9); }
+    
+    // --- SIDEBAR ---
+    function renderSidebar() {
+        const container = document.getElementById('file-system');
+        container.innerHTML = '';
+        store.folders.forEach(folder => {
+            const folderDiv = document.createElement('div');
+            const title = document.createElement('div');
+            title.className = 'folder-item';
+            title.innerHTML = `<span style="font-weight:bold;">📁 ${folder.name}</span> <button style="margin-left:auto; background:none; border:none; color:white; cursor:pointer;" onclick="promptNewDeck('${folder.id}', event)">+</button>`;
+            title.onclick = (e) => { if(e.target.tagName !== 'BUTTON') title.classList.toggle('open'); };
+            
+            const list = document.createElement('div');
+            list.className = 'deck-list';
+            folder.decks.forEach(deck => {
+                const item = document.createElement('div');
+                item.className = `deck-item ${deck.id === currentDeckId ? 'active' : ''}`;
+                item.textContent = `🗂️ ${deck.name}`;
+                item.onclick = () => loadDeck(folder.id, deck.id);
+                list.appendChild(item);
+            });
+            folderDiv.append(title, list);
+            container.appendChild(folderDiv);
+        });
+    }
+
+    // --- MODAL ---
+    let modalAction = null, modalTargetId = null;
+    function openModal(type, targetId) {
+        document.getElementById('modal-overlay').style.display = 'flex';
+        document.getElementById('modal-input').value = '';
+        document.getElementById('modal-input').focus();
+        modalAction = type; modalTargetId = targetId;
+        document.getElementById('modal-title').innerText = type === 'folder' ? 'New Folder' : 'New Deck';
+    }
+    function closeModal() { document.getElementById('modal-overlay').style.display = 'none'; modalAction = null; }
+    function confirmModal() {
+        const name = document.getElementById('modal-input').value;
+        if (!name) return;
+        if (modalAction === 'folder') store.folders.push({ id: generateId(), name: name, decks: [] });
+        else if (modalAction === 'deck') {
+            const folder = store.folders.find(f => f.id === modalTargetId);
+            if (folder) {
+                const newDeck = { id: generateId(), name: name, cards: [] };
+                folder.decks.push(newDeck);
+                loadDeck(folder.id, newDeck.id);
+            }
+        }
+        saveStore(); renderSidebar(); closeModal();
+    }
+    function promptNewDeck(fid, e) { e.stopPropagation(); openModal('deck', fid); }
+
+    // --- APP LOGIC ---
+    function loadDeck(fid, did) {
+        currentFolderId = fid; currentDeckId = did;
+        const folder = store.folders.find(f => f.id === fid);
+        const deck = folder.decks.find(d => d.id === did);
+        currentCards = deck.cards;
+        document.getElementById('current-deck-label').innerText = `${folder.name} / ${deck.name}`;
+        
+        renderSidebar();
+        renderEditList();
+        
+        // Reset Study
+        currentCardIndex = 0;
+        updateStudyCard();
+        setView('edit'); // Default to edit view
+    }
+
+    function setView(view) {
+        document.getElementById('edit-view').classList.remove('visible');
+        document.getElementById('study-view').classList.remove('visible');
+        document.getElementById(`${view}-view`).classList.add('visible');
+        if(view === 'study') updateStudyCard();
+    }
+
+    // --- EDIT VIEW ---
+    function renderEditList() {
+        const container = document.getElementById('cards-list');
+        container.innerHTML = '';
+        currentCards.forEach((card, index) => {
+            const row = document.createElement('div');
+            row.className = 'card-row';
+            row.innerHTML = `
+                <textarea class="card-input" placeholder="Front" onchange="updateCard(${index}, 'front', this.value)">${card.front}</textarea>
+                <textarea class="card-input" placeholder="Back" onchange="updateCard(${index}, 'back', this.value)">${card.back}</textarea>
+                <button class="delete-btn" onclick="deleteCard(${index})">X</button>
+            `;
+            container.appendChild(row);
+        });
+    }
+
+    function addEmptyCard() {
+        if(!currentDeckId) return alert("Select a deck first");
+        currentCards.push({ front: '', back: '' });
+        saveStore(); renderEditList();
+    }
+
+    function updateCard(index, field, value) {
+        currentCards[index][field] = value;
+        saveStore();
+    }
+
+    function deleteCard(index) {
+        currentCards.splice(index, 1);
+        saveStore(); renderEditList();
+    }
+
+    // --- STUDY VIEW ---
+    function updateStudyCard() {
+        const frontEl = document.getElementById('card-front-text');
+        const backEl = document.getElementById('card-back-text');
+        const countEl = document.getElementById('study-progress');
+        const cardEl = document.getElementById('active-card');
+
+        cardEl.classList.remove('flipped'); // Reset flip
+
+        if (currentCards.length === 0) {
+            frontEl.innerText = "No cards in this deck.";
+            backEl.innerText = "Add cards to study.";
+            countEl.innerText = "0 / 0";
+            return;
+        }
+
+        const card = currentCards[currentCardIndex];
+        frontEl.innerText = card.front;
+        backEl.innerText = card.back;
+        countEl.innerText = `${currentCardIndex + 1} / ${currentCards.length}`;
+    }
+
+    function flipCard() {
+        document.getElementById('active-card').classList.toggle('flipped');
+    }
+
+    function nextCard() {
+        if (currentCards.length === 0) return;
+        currentCardIndex = (currentCardIndex + 1) % currentCards.length;
+        updateStudyCard();
+    }
+
+    function prevCard() {
+        if (currentCards.length === 0) return;
+        currentCardIndex = (currentCardIndex - 1 + currentCards.length) % currentCards.length;
+        updateStudyCard();
+    }
+
+    // --- AI CHAT LOGIC ---
+    function toggleChat() { document.getElementById('chat-panel').classList.toggle('visible'); checkApiKey(); }
+    function checkApiKey() { document.getElementById('api-key-screen').style.display = geminiApiKey ? 'none' : 'block'; }
+    function saveApiKey() { 
+        const key = document.getElementById('api-key-input').value.trim();
+        if(key) { geminiApiKey = key; localStorage.setItem('gemini_api_key', key); checkApiKey(); }
+    }
+    function clearApiKey() { localStorage.removeItem('gemini_api_key'); geminiApiKey = null; checkApiKey(); }
+    function handleChatEnter(e) { if(e.key === 'Enter') sendChatMessage(); }
+    
+    function addMsg(txt, type) {
+        const d = document.createElement('div'); d.className = `msg ${type}`; d.innerText = txt;
+        const c = document.getElementById('chat-messages'); c.appendChild(d); c.scrollTop = c.scrollHeight;
+    }
+
+    async function sendChatMessage() {
+        const input = document.getElementById('chat-input');
+        const txt = input.value.trim();
+        if(!txt) return;
+        if(!currentDeckId) { addMsg("Please select a deck first.", 'ai'); return; }
+
+        input.value = ''; addMsg(txt, 'user'); addMsg("Generating cards...", 'ai');
+
+        try {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiApiKey}`;
+            const res = await fetch(url, {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ contents: [{ parts: [{ text: `
+                    You are a Flashcard Generator.
+                    User Request: "${txt}"
+                    Generate a JSON list of objects with "front" and "back" keys.
+                    Format: [ { "front": "Question", "back": "Answer" } ]
+                    NO Markdown. ONLY JSON. Keep answers concise.
+                ` }] }] })
+            });
+            const data = await res.json();
+            const text = data.candidates[0].content.parts[0].text.replace(/```json/g,'').replace(/```/g,'').trim();
+            const json = JSON.parse(text);
+
+            if(Array.isArray(json)) {
+                currentCards.push(...json);
+                saveStore();
+                renderEditList();
+                addMsg(`Added ${json.length} cards to the deck!`, 'ai');
+            } else {
+                throw new Error("Invalid format received");
+            }
+        } catch(e) {
+            addMsg("Error: " + e.message, 'ai');
+        }
+    }
+
+    renderSidebar();
+</script>
+</body>
+</html>

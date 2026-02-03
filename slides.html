@@ -1,0 +1,539 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Slide Studio + AI</title>
+    <style>
+        :root {
+            --bg-color: #f1f5f9;
+            --sidebar-bg: #0f172a;
+            --sidebar-text: #f8fafc;
+            --accent: #e11d48;
+            --accent-hover: #be123c;
+            --border: #e2e8f0;
+        }
+
+        body, html { margin: 0; padding: 0; height: 100%; font-family: 'Inter', 'Segoe UI', sans-serif; background-color: var(--bg-color); overflow: hidden; }
+
+        #app { display: flex; height: 100vh; }
+
+        /* Sidebar */
+        #sidebar { width: 260px; background-color: var(--sidebar-bg); color: var(--sidebar-text); display: flex; flex-direction: column; border-right: 1px solid #1e293b; flex-shrink: 0; }
+        .sidebar-header { padding: 20px; background-color: #020617; font-weight: 700; display: flex; justify-content: space-between; align-items: center; letter-spacing: 0.5px; }
+        .sidebar-actions button { background: var(--accent); border: none; color: white; border-radius: 6px; cursor: pointer; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; }
+        
+        #file-system { flex: 1; overflow-y: auto; padding: 15px; }
+        .folder-item, .file-item { cursor: pointer; padding: 10px 12px; border-radius: 6px; margin-bottom: 4px; display: flex; align-items: center; font-size: 14px; transition: background 0.2s; user-select: none; }
+        .folder-item:hover, .file-item:hover { background-color: rgba(255,255,255,0.1); }
+        .file-list { margin-left: 12px; border-left: 2px solid #334155; padding-left: 8px; display: none; margin-top: 4px; }
+        .folder-item.open + .file-list { display: block; }
+        .file-item.active { background-color: var(--accent); color: white; }
+
+        /* Main Area */
+        #main-area { flex: 1; display: flex; flex-direction: column; overflow: hidden; position: relative; }
+        
+        #toolbar {
+            height: 60px; background: white; border-bottom: 1px solid var(--border); display: flex; align-items: center; padding: 0 30px; gap: 15px; z-index: 10; box-shadow: 0 2px 4px rgba(0,0,0,0.02);
+        }
+        .tool-btn { padding: 8px 16px; background: white; border: 1px solid #cbd5e1; border-radius: 6px; cursor: pointer; font-weight: 600; color: #475569; font-size: 13px; display: flex; align-items: center; gap: 8px; transition: all 0.2s; }
+        .tool-btn:hover { background: #f8fafc; border-color: #94a3b8; }
+        .tool-btn.primary { background: var(--accent); color: white; border: none; }
+        .tool-btn.primary:hover { background: var(--accent-hover); }
+
+        /* --- UPDATED SLIDE EDITOR --- */
+        #editor-container { 
+            flex: 1; 
+            overflow-y: auto; 
+            padding: 60px 20px; 
+            display: flex; 
+            flex-direction: column; 
+            align-items: center; 
+            gap: 50px; 
+            scroll-behavior: smooth;
+            background-color: #f1f5f9;
+        }
+        
+        .slide-card {
+            width: 900px; 
+            min-height: 506px; /* 16:9 for 900px */
+            background: white; 
+            box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1), 0 2px 4px -1px rgba(0,0,0,0.06); 
+            border-radius: 12px; 
+            display: flex; 
+            overflow: hidden; 
+            position: relative;
+            border: 1px solid #cbd5e1;
+            transition: transform 0.2s ease, box-shadow 0.2s ease;
+            flex-shrink: 0; /* Prevent squashing */
+        }
+
+        .slide-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1);
+        }
+
+        .slide-content-area { 
+            flex: 1.2; 
+            padding: 40px; 
+            display: flex; 
+            flex-direction: column; 
+            background: white;
+            z-index: 2;
+        }
+        
+        .slide-image-area { 
+            flex: 0.8; 
+            background-color: #f8fafc; 
+            background-size: cover; 
+            background-position: center; 
+            position: relative; 
+            border-left: 1px solid #e2e8f0; 
+        }
+
+        /* Inputs */
+        input.slide-title { 
+            font-size: 28px; 
+            font-weight: 800; 
+            border: none;
+            border-bottom: 2px solid #e2e8f0; 
+            width: 100%; 
+            margin-bottom: 20px; 
+            padding: 10px 0; 
+            outline: none; 
+            color: #0f172a; 
+            background: transparent;
+            font-family: 'Segoe UI', sans-serif;
+            transition: border-color 0.2s;
+        }
+        input.slide-title:focus { border-bottom-color: var(--accent); }
+        
+        textarea.slide-points { 
+            flex: 1; 
+            border: 1px solid transparent; 
+            resize: none; 
+            font-family: 'Segoe UI', sans-serif; 
+            font-size: 16px; 
+            line-height: 1.6; 
+            outline: none; 
+            color: #334155; 
+            background: transparent;
+            padding: 10px;
+            border-radius: 6px;
+            transition: all 0.2s;
+        }
+        textarea.slide-points:focus { background: #f8fafc; border-color: #cbd5e1; }
+        textarea.slide-points::placeholder { color: #cbd5e1; }
+
+        /* Controls inside slide */
+        .slide-controls {
+            position: absolute; top: 15px; right: 15px; opacity: 0; transition: opacity 0.2s;
+            display: flex; gap: 8px; z-index: 20;
+        }
+        .slide-card:hover .slide-controls { opacity: 1; }
+
+        .refresh-img-btn {
+            position: absolute; bottom: 15px; right: 15px; 
+            background: rgba(255,255,255,0.9); color: #0f172a; border: 1px solid rgba(0,0,0,0.1); 
+            padding: 8px 12px; border-radius: 6px; cursor: pointer; font-size: 12px; font-weight: 600;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.05); transition: transform 0.2s;
+            opacity: 0; z-index: 10;
+        }
+        .slide-image-area:hover .refresh-img-btn { opacity: 1; }
+        .refresh-img-btn:hover { transform: scale(1.05); }
+
+        .image-credit {
+            position: absolute; bottom: 10px; right: 10px; font-size: 10px; color: rgba(255,255,255,0.9);
+            background: rgba(0,0,0,0.6); padding: 4px 8px; border-radius: 4px; pointer-events: none;
+            z-index: 2; max-width: 90%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+        }
+
+        /* Presentation Mode */
+        #presentation-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #000; z-index: 200;
+            display: none; align-items: center; justify-content: center;
+        }
+        #presentation-overlay.visible { display: flex; }
+        
+        .present-slide { width: 100%; height: 100%; background: white; display: flex; overflow: hidden; }
+        .present-text { flex: 1; padding: 80px; display: flex; flex-direction: column; justify-content: center; background: #fff; }
+        .present-img { flex: 1; background-size: cover; background-position: center; position: relative; }
+        
+        .present-nav { position: absolute; bottom: 30px; left: 50%; transform: translateX(-50%); display: flex; gap: 15px; background: rgba(0,0,0,0.5); padding: 10px 20px; border-radius: 30px; backdrop-filter: blur(5px); z-index: 20; }
+        .nav-btn { background: rgba(255,255,255,0.1); color: white; border: 1px solid rgba(255,255,255,0.3); padding: 8px 16px; cursor: pointer; border-radius: 20px; font-size: 14px; }
+        .nav-btn:hover { background: white; color: black; }
+
+        /* Chat & Modal */
+        .modal { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.6); display: none; justify-content: center; align-items: center; z-index: 100; backdrop-filter: blur(2px); }
+        .modal-content { background: white; padding: 25px; border-radius: 12px; width: 350px; box-shadow: 0 20px 25px -5px rgba(0,0,0,0.1); }
+        .modal input { width: 100%; padding: 12px; margin: 15px 0; box-sizing: border-box; border: 1px solid #cbd5e1; border-radius: 6px; }
+        .modal-btns { display: flex; justify-content: flex-end; gap: 10px; }
+
+        #chat-toggle { position: fixed; bottom: 30px; right: 30px; width: 60px; height: 60px; background: linear-gradient(135deg, #f43f5e 0%, #e11d48 100%); border-radius: 50%; color: white; font-size: 28px; border: none; box-shadow: 0 10px 20px rgba(225, 29, 72, 0.3); cursor: pointer; z-index: 99; transition: transform 0.2s; display: flex; align-items: center; justify-content: center; }
+        #chat-toggle:hover { transform: scale(1.1); }
+        
+        #chat-panel { position: fixed; bottom: 100px; right: 30px; width: 380px; height: 550px; background: white; border-radius: 16px; box-shadow: 0 20px 50px rgba(0,0,0,0.15); display: none; flex-direction: column; z-index: 99; border: 1px solid #e2e8f0; overflow: hidden; }
+        #chat-panel.visible { display: flex; }
+        .chat-header { background: linear-gradient(135deg, #f43f5e 0%, #e11d48 100%); color: white; padding: 18px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
+        #chat-messages { flex: 1; overflow-y: auto; padding: 20px; background: #f8fafc; display: flex; flex-direction: column; gap: 12px; }
+        
+        .msg { padding: 12px 16px; border-radius: 12px; max-width: 85%; font-size: 14px; line-height: 1.5; }
+        .msg.user { align-self: flex-end; background: var(--accent); color: white; }
+        .msg.ai { align-self: flex-start; background: white; color: #334155; border: 1px solid #e2e8f0; }
+        .msg.system { align-self: center; background: transparent; color: #94a3b8; font-size: 12px; text-align: center; }
+        
+        .chat-input-area { padding: 15px; border-top: 1px solid #e2e8f0; display: flex; gap: 10px; background: white; }
+        .chat-input-area input { flex: 1; padding: 12px; border: 1px solid #cbd5e1; border-radius: 25px; outline: none; }
+        .chat-input-area button { background: var(--accent); color: white; border: none; width: 42px; height: 42px; border-radius: 50%; cursor: pointer; display: flex; align-items: center; justify-content: center; }
+
+        #api-key-screen { display: none; padding: 30px; text-align: center; background: white; position: absolute; top: 60px; left: 0; width: 100%; height: 100%; z-index: 10; }
+        #api-key-screen input { width: 100%; margin-bottom: 12px; padding: 12px; border: 1px solid #cbd5e1; border-radius: 8px; }
+
+        .empty-state { text-align: center; color: #94a3b8; margin-top: 100px; user-select: none; }
+        .empty-state div { font-size: 40px; margin-bottom: 10px; }
+    </style>
+</head>
+<body>
+
+<div id="app">
+    <div id="sidebar">
+        <div class="sidebar-header">
+            <span>Slide Studio</span>
+            <div class="sidebar-actions"><button onclick="openModal('folder')" title="New Folder">+</button></div>
+        </div>
+        <div id="file-system"></div>
+    </div>
+
+    <div id="main-area">
+        <div id="toolbar">
+            <button class="tool-btn" onclick="addSlide()"><span>+</span> New Slide</button>
+            <button class="tool-btn primary" onclick="startPresentation()"><span>▶</span> Present</button>
+            <span style="flex:1"></span>
+            <span id="current-file-label" style="color:#64748b; font-size: 0.9em; font-weight:600;">No File Selected</span>
+        </div>
+
+        <div id="editor-container">
+            <div class="empty-state">
+                <div>👋</div>
+                <p>Select a file to edit<br>or ask AI to generate one.</p>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div id="presentation-overlay">
+    <div class="present-slide" id="present-slide-content"></div>
+    <div class="present-nav">
+        <button class="nav-btn" onclick="prevSlide()">Previous</button>
+        <span id="present-counter" style="color:white; align-self:center; font-weight:bold; font-size:14px;">1 / 5</span>
+        <button class="nav-btn" onclick="nextSlide()">Next</button>
+        <button class="nav-btn" onclick="exitPresentation()" style="background:rgba(239, 68, 68, 0.4);">Exit</button>
+    </div>
+</div>
+
+<button id="chat-toggle" onclick="toggleChat()">✨</button>
+<div id="chat-panel">
+    <div class="chat-header"><span>Gemini AI + Unsplash</span><span onclick="toggleKeyScreen()" style="cursor:pointer; font-size:12px; opacity:0.8;">Settings</span></div>
+    
+    <div id="api-key-screen">
+        <h4>API Configuration</h4>
+        <p style="font-size:13px; color:#64748b; margin-bottom:20px;">Enter keys to enable features.</p>
+        <input type="password" id="gemini-key-input" placeholder="Google Gemini API Key">
+        <input type="password" id="unsplash-key-input" placeholder="Unsplash Access Key">
+        <button class="tool-btn primary" style="width:100%; justify-content:center; margin-top:10px;" onclick="saveApiKeys()">Save Keys</button>
+        <div style="font-size:12px; margin-top:20px; text-align:left; color:#64748b; line-height:1.6;">
+            • <a href="https://aistudio.google.com/app/apikey" target="_blank" style="color:#e11d48;">Get Gemini Key</a><br>
+            • <a href="https://unsplash.com/developers" target="_blank" style="color:#e11d48;">Get Unsplash Key</a>
+        </div>
+    </div>
+
+    <div id="chat-messages">
+        <div class="msg ai">Hello! I can create presentation decks. Try:<br><br><i>"Create a 5-slide pitch deck for a coffee shop."</i></div>
+    </div>
+    <div class="chat-input-area"><input type="text" id="chat-input" placeholder="Describe your presentation..." onkeypress="handleChatEnter(event)"><button onclick="sendChatMessage()">➤</button></div>
+</div>
+
+<div id="modal-overlay" class="modal">
+    <div class="modal-content">
+        <h3 id="modal-title" style="margin-top:0;">Create New</h3>
+        <input type="text" id="modal-input" placeholder="Enter name...">
+        <div class="modal-btns"><button class="tool-btn" onclick="closeModal()">Cancel</button><button class="tool-btn primary" onclick="confirmModal()">Create</button></div>
+    </div>
+</div>
+
+<script>
+    // --- STATE MANAGEMENT ---
+    let store = JSON.parse(localStorage.getItem('slide_store')) || { folders: [] };
+    let currentFolderId = null, currentFileId = null, currentSlides = [], presentIndex = 0;
+    let geminiApiKey = localStorage.getItem('gemini_api_key');
+    let unsplashApiKey = localStorage.getItem('unsplash_api_key');
+
+    // --- HELPERS ---
+    function saveStore() { localStorage.setItem('slide_store', JSON.stringify(store)); }
+    function generateId() { return Math.random().toString(36).substr(2, 9); }
+    
+    function renderSidebar() {
+        const container = document.getElementById('file-system');
+        container.innerHTML = '';
+        store.folders.forEach(folder => {
+            const folderDiv = document.createElement('div');
+            const title = document.createElement('div');
+            title.className = 'folder-item';
+            title.innerHTML = `<span style="font-weight:600;">📁 ${folder.name}</span> <button style="margin-left:auto; background:none; border:none; color:#cbd5e1; cursor:pointer;" onclick="promptNewFile('${folder.id}', event)">+</button>`;
+            title.onclick = (e) => { if(e.target.tagName !== 'BUTTON') title.classList.toggle('open'); };
+            
+            const list = document.createElement('div');
+            list.className = 'file-list';
+            folder.files.forEach(file => {
+                const item = document.createElement('div');
+                item.className = `file-item ${file.id === currentFileId ? 'active' : ''}`;
+                item.textContent = `📊 ${file.name}`;
+                item.onclick = () => loadFile(folder.id, file.id);
+                list.appendChild(item);
+            });
+            folderDiv.append(title, list);
+            container.appendChild(folderDiv);
+        });
+    }
+
+    // --- MODAL LOGIC ---
+    let modalAction = null, modalTargetId = null;
+    function openModal(type, targetId) {
+        document.getElementById('modal-overlay').style.display = 'flex';
+        const input = document.getElementById('modal-input');
+        input.value = ''; input.focus();
+        modalAction = type; modalTargetId = targetId;
+        document.getElementById('modal-title').innerText = type === 'folder' ? 'New Folder' : 'New Presentation';
+    }
+    function closeModal() { document.getElementById('modal-overlay').style.display = 'none'; modalAction = null; }
+    function confirmModal() {
+        const name = document.getElementById('modal-input').value;
+        if (!name) return;
+        if (modalAction === 'folder') store.folders.push({ id: generateId(), name: name, files: [] });
+        else if (modalAction === 'file') {
+            const folder = store.folders.find(f => f.id === modalTargetId);
+            if (folder) {
+                const newFile = { id: generateId(), name: name, slides: [{ title: "Title Slide", points: "• Introduction\n• Overview", image: "", imageQuery: "abstract", imageAuthor: "" }] };
+                folder.files.push(newFile);
+                loadFile(folder.id, newFile.id);
+            }
+        }
+        saveStore(); renderSidebar(); closeModal();
+    }
+    function promptNewFile(fid, e) { e.stopPropagation(); openModal('file', fid); }
+
+    function loadFile(fid, fileId) {
+        currentFolderId = fid; currentFileId = fileId;
+        const folder = store.folders.find(f => f.id === fid);
+        const file = folder.files.find(f => f.id === fileId);
+        currentSlides = file.slides;
+        document.getElementById('current-file-label').innerText = `${folder.name} / ${file.name}`;
+        renderSidebar(); renderSlides();
+    }
+
+    // --- RENDER SLIDES (UPDATED LOGIC) ---
+    function renderSlides() {
+        const container = document.getElementById('editor-container');
+        container.innerHTML = '';
+        
+        if(!currentFileId) {
+            container.innerHTML = '<div class="empty-state"><div>👋</div><p>Select a file to edit<br>or ask AI to generate one.</p></div>';
+            return;
+        }
+
+        currentSlides.forEach((slide, index) => {
+            const slideEl = document.createElement('div');
+            slideEl.className = 'slide-card';
+            
+            const bgImage = slide.image || `https://placehold.co/600x400/f1f5f9/94a3b8?text=${encodeURIComponent(slide.imageQuery || 'Image')}`;
+            const creditHtml = slide.imageAuthor ? `<div class="image-credit">Photo by ${slide.imageAuthor}</div>` : '';
+
+            slideEl.innerHTML = `
+                <div class="slide-content-area">
+                    <input type="text" 
+                        class="slide-title" 
+                        value="${slide.title}" 
+                        oninput="updateSlide(${index}, 'title', this.value)" 
+                        placeholder="Slide Title">
+                    
+                    <textarea class="slide-points" 
+                        oninput="updateSlide(${index}, 'points', this.value)" 
+                        placeholder="• Add your bullet points here...">${slide.points}</textarea>
+                </div>
+                
+                <div class="slide-image-area" style="background-image: url('${bgImage}')">
+                    ${creditHtml}
+                    <button class="refresh-img-btn" onclick="fetchUnsplashImage(${index}, '${slide.imageQuery || 'business'}')">🔄 Change Image</button>
+                </div>
+                
+                <div class="slide-controls">
+                    <button class="tool-btn" style="background:#fee2e2; color:#ef4444; border:none;" onclick="deleteSlide(${index})">🗑️ Delete</button>
+                </div>
+            `;
+            container.appendChild(slideEl);
+        });
+    }
+
+    function addSlide() {
+        if(!currentFileId) return alert("Open a file first");
+        currentSlides.push({ title: "New Slide", points: "• Point 1\n• Point 2", image: "", imageQuery: "business", imageAuthor: "" });
+        saveStore(); renderSlides();
+        setTimeout(() => { const c = document.getElementById('editor-container'); c.scrollTop = c.scrollHeight; }, 100);
+    }
+
+    function updateSlide(index, field, value) { currentSlides[index][field] = value; saveStore(); }
+    
+    function deleteSlide(index) { 
+        if(confirm("Delete this slide?")) { 
+            currentSlides.splice(index, 1); 
+            saveStore(); renderSlides(); 
+        } 
+    }
+
+    // --- UNSPLASH API ---
+    async function fetchUnsplashImage(index, defaultQuery) {
+        if(!unsplashApiKey) { toggleKeyScreen(); return alert("Please set Unsplash API Key first."); }
+        
+        const searchTerm = prompt("Search image for:", defaultQuery);
+        if(!searchTerm) return;
+
+        try {
+            const btns = document.querySelectorAll('.refresh-img-btn');
+            if(btns[index]) btns[index].innerText = "Loading...";
+
+            const url = `https://api.unsplash.com/photos/random?query=${encodeURIComponent(searchTerm)}&orientation=landscape&client_id=${unsplashApiKey}&_t=${new Date().getTime()}`;
+            const res = await fetch(url);
+            
+            if(res.status === 403) throw new Error("Rate Limit Exceeded (50 req/hr)");
+            if(!res.ok) throw new Error("Unsplash Error");
+            
+            const data = await res.json();
+            
+            currentSlides[index].image = data.urls.regular;
+            currentSlides[index].imageQuery = searchTerm;
+            currentSlides[index].imageAuthor = data.user.name;
+            
+            saveStore();
+            renderSlides();
+        } catch(e) {
+            alert("Error: " + e.message);
+            const btns = document.querySelectorAll('.refresh-img-btn');
+            if(btns[index]) btns[index].innerText = "🔄 Retry";
+        }
+    }
+
+    // --- PRESENTATION MODE ---
+    function startPresentation() {
+        if(!currentSlides.length) return alert("No slides");
+        presentIndex = 0;
+        document.getElementById('presentation-overlay').classList.add('visible');
+        showPresentSlide();
+        if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen();
+    }
+
+    function showPresentSlide() {
+        const slide = currentSlides[presentIndex];
+        const pointsHtml = slide.points.split('\n').map(p => p.trim().length > 0 ? `<li style="margin-bottom:20px;">${p.replace(/•|-/, '').trim()}</li>` : '').join('');
+        const bgImage = slide.image || `https://placehold.co/800x600/f1f5f9/94a3b8?text=${encodeURIComponent(slide.imageQuery)}`;
+        const creditHtml = slide.imageAuthor ? `<div class="image-credit" style="bottom:20px; right:20px; font-size:14px; padding:8px 15px;">Photo by ${slide.imageAuthor}</div>` : '';
+
+        document.getElementById('present-slide-content').innerHTML = `
+            <div class="present-text">
+                <h1 style="font-size:3.5em; margin-bottom:40px; color:#1e293b; line-height:1.2;">${slide.title}</h1>
+                <ul style="font-size:2em; line-height:1.6; color:#475569; padding-left:40px;">${pointsHtml}</ul>
+            </div>
+            <div class="present-img" style="background-image: url('${bgImage}')">${creditHtml}</div>
+        `;
+        document.getElementById('present-counter').innerText = `${presentIndex + 1} / ${currentSlides.length}`;
+    }
+
+    function nextSlide() { if(presentIndex < currentSlides.length - 1) { presentIndex++; showPresentSlide(); } }
+    function prevSlide() { if(presentIndex > 0) { presentIndex--; showPresentSlide(); } }
+    function exitPresentation() { document.getElementById('presentation-overlay').classList.remove('visible'); if (document.exitFullscreen) document.exitFullscreen(); }
+
+    document.addEventListener('keydown', (e) => {
+        if(document.getElementById('presentation-overlay').classList.contains('visible')) {
+            if(e.key === 'ArrowRight' || e.key === ' ') nextSlide();
+            if(e.key === 'ArrowLeft') prevSlide();
+            if(e.key === 'Escape') exitPresentation();
+        }
+    });
+
+    // --- CHAT & GEMINI ---
+    function toggleChat() { 
+        document.getElementById('chat-panel').classList.toggle('visible'); 
+        if(!geminiApiKey) document.getElementById('api-key-screen').style.display = 'block';
+    }
+    function toggleKeyScreen() { 
+        const s = document.getElementById('api-key-screen');
+        s.style.display = s.style.display === 'none' ? 'block' : 'none';
+        document.getElementById('gemini-key-input').value = geminiApiKey || '';
+        document.getElementById('unsplash-key-input').value = unsplashApiKey || '';
+    }
+    function saveApiKeys() {
+        geminiApiKey = document.getElementById('gemini-key-input').value.trim();
+        unsplashApiKey = document.getElementById('unsplash-key-input').value.trim();
+        localStorage.setItem('gemini_api_key', geminiApiKey);
+        localStorage.setItem('unsplash_api_key', unsplashApiKey);
+        document.getElementById('api-key-screen').style.display = 'none';
+        alert("Keys saved!");
+    }
+    function handleChatEnter(e) { if(e.key === 'Enter') sendChatMessage(); }
+    function addMsg(txt, type) {
+        const d = document.createElement('div'); d.className = `msg ${type}`; d.innerHTML = txt;
+        document.getElementById('chat-messages').appendChild(d); 
+        document.getElementById('chat-messages').scrollTop = 99999;
+    }
+
+    async function sendChatMessage() {
+        const input = document.getElementById('chat-input');
+        const txt = input.value.trim();
+        if(!txt) return;
+        if(!currentFileId) { addMsg("Open a file first.", 'system'); return; }
+        if(!geminiApiKey) { addMsg("API Keys missing.", 'system'); toggleKeyScreen(); return; }
+
+        input.value = ''; addMsg(txt, 'user'); addMsg("Generating...", 'system');
+
+        try {
+            const url = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${geminiApiKey}`;
+            const res = await fetch(url, {
+                method: 'POST', headers: {'Content-Type': 'application/json'},
+                body: JSON.stringify({ contents: [{ parts: [{ text: `
+                    You are a Presentation Generator. User: "${txt}"
+                    Generate JSON array of slides.
+                    Each slide: { "title": "...", "points": "...", "imageQuery": "..." }
+                    IMPORTANT: "imageQuery" must be a SINGLE keyword (e.g. 'Computer', 'Sky') to match Unsplash API.
+                    NO Markdown. ONLY JSON.
+                ` }] }] })
+            });
+            const data = await res.json();
+            const text = data.candidates[0].content.parts[0].text.replace(/```json/g,'').replace(/```/g,'').trim();
+            const json = JSON.parse(text);
+
+            if(Array.isArray(json)) {
+                if(unsplashApiKey) {
+                    addMsg(`Finding images for ${json.length} slides...`, 'system');
+                    for(let slide of json) {
+                        try {
+                            const uUrl = `https://api.unsplash.com/photos/random?query=${encodeURIComponent(slide.imageQuery)}&orientation=landscape&client_id=${unsplashApiKey}`;
+                            const imgRes = await fetch(uUrl);
+                            if(imgRes.ok) {
+                                const imgData = await imgRes.json();
+                                slide.image = imgData.urls.regular;
+                                slide.imageAuthor = imgData.user.name;
+                            }
+                        } catch(err) { console.error(err); }
+                    }
+                }
+                currentSlides = json;
+                store.folders.find(f => f.id === currentFolderId).files.find(f => f.id === currentFileId).slides = currentSlides;
+                saveStore(); renderSlides();
+                addMsg(`Done!`, 'ai');
+            }
+        } catch(e) { addMsg("Error: " + e.message, 'ai'); }
+    }
+    
+    renderSidebar();
+</script>
+</body>
+</html>
